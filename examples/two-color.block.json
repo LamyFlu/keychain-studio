@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "name": "Two color study",
+  "units": "mm",
+  "surface_tolerance_mm": 0.08,
+  "palette": ["#E87945", "#4BA69D", "#E9C46A", "#6389D5"],
+  "objects": [
+    {"id":"base","name":"Base","shape":"box","position":[0,0,3],"size":[60,40,6],"rotation":[0,0,0],"filament":1},
+    {"id":"tower","name":"Tower","shape":"cylinder","position":[0,0,18],"size":[24,24,24],"rotation":[0,0,0],"filament":0}
+  ]
+}

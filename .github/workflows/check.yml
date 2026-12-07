@@ -1,0 +1,17 @@
+name: Rust cross-platform checks
+on: [push, pull_request]
+jobs:
+  check:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --check
+      - run: cargo test --locked
+      - run: cargo run --locked -- validate examples/two-color.block.json
+      - run: cargo run --locked -- export examples/two-color.block.json smoke.3mf

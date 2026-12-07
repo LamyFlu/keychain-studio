@@ -1,0 +1,8 @@
+/target
+/dist
+/projects
+/node_modules
+keychain-test-*.3mf
+keychain-*-preview.png
+*.3mf
+*.zip

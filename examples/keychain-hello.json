@@ -1,0 +1,33 @@
+{
+  "schema": "block-studio-keychain",
+  "version": 1,
+  "baseThickness": 3.6,
+  "raisedHeight": 0.4,
+  "inlayDepth": 0.8,
+  "strokeTarget": 0.42,
+  "shape": "rounded",
+  "width": 60,
+  "height": 30,
+  "radius": 6,
+  "mode": "single",
+  "textMode": "raised",
+  "baseColor": "#C8433A",
+  "textColor": "#FFFFFF",
+  "hole": {"x": -23, "y": 0, "diameter": 4, "wall": 2},
+  "front": [
+    {
+      "id": "hello-text",
+      "text": "你好",
+      "font": "sans-bold",
+      "fontSize": 13,
+      "width": 36,
+      "x": -14,
+      "y": -8.45,
+      "align": "center",
+      "color": "#FFFFFF",
+      "expand": 0,
+      "visible": true
+    }
+  ],
+  "back": []
+}

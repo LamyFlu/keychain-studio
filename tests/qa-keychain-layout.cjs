@@ -1,0 +1,58 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({channel:'msedge',headless:true});
+ const page=await browser.newPage({viewport:{width:1600,height:1100},acceptDownloads:true});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ // An old saved project has a manually sized frame; migration should preserve its text anchor.
+ await page.addInitScript(()=>!localStorage.getItem('block-studio-keychain-v1')&&localStorage.setItem('block-studio-keychain-v1',JSON.stringify({schema:'block-studio-keychain',version:1,shape:'oval',width:60,height:32,radius:5,mode:'single',textMode:'inlay',baseColor:'#3C8D83',textColor:'#F3C56B',hole:{x:-24,y:0,diameter:4,wall:2},front:[{id:'legacy',text:'你好！',font:'sans',fontSize:8,width:38,x:-17,y:-5,align:'center'}],back:[]})));
+ await page.goto('http://127.0.0.1:4318/keychain/index.html');
+ await page.waitForFunction(()=>document.querySelector('#status').textContent==='已就緒',{timeout:90000});
+ const box=()=>page.evaluate(()=>{const n=document.querySelector('.text-box rect');return {x:+n.getAttribute('x'),y:+n.getAttribute('y'),w:+n.getAttribute('width'),h:+n.getAttribute('height')};});
+ let initial=await box();assert.ok(Math.abs(initial.x+initial.w/2-2)<.01);assert.notEqual(initial.w,38);
+ assert.equal(await page.locator('#box-width').getAttribute('readonly'),'');
+ await page.locator('#text').fill('很長的中文字 ABCD');let long=await box();await page.locator('#text').fill('你好');let short=await box();assert.ok(long.w>short.w*2);
+ await page.locator('#text').fill('你好\nA');assert.equal(await page.locator('.text-path').count(),2);
+ assert.equal(await page.locator('#font option').count(),5);
+ for(const corner of ['nw','ne','sw','se']){
+  await page.locator('#font-size').fill('8');await page.locator('#font-size').press('Tab');
+  const before=await box(),h=page.locator('.resize-handle.'+corner),r=await h.boundingBox();assert.ok(r,corner);
+  await page.mouse.move(r.x+r.width/2,r.y+r.height/2);await page.mouse.down();
+  await page.mouse.move(r.x+r.width/2+(corner.includes('e')?18:-18),r.y+r.height/2+(corner.includes('s')?18:-18),{steps:4});await page.mouse.up();
+  const after=await box(),size=Number(await page.locator('#font-size').inputValue());assert.ok(size>8,corner+' size '+size);
+  const fixedX=corner.includes('e')?before.x:before.x+before.w,fixedY=corner.includes('s')?before.y:before.y+before.h;
+  assert.ok(Math.abs((corner.includes('e')?after.x:after.x+after.w)-fixedX)<.01,corner+' X');
+  assert.ok(Math.abs((corner.includes('s')?after.y:after.y+after.h)-fixedY)<.02,corner+' Y');
+ }
+ await page.locator('[data-side-mode=double]').click();
+ assert.equal(await page.locator('.layer-group').count(),2);
+ const row=page.locator('.layer-group[data-side=front] .layer').first();
+ await row.dragTo(page.locator('.layer-group[data-side=back] .layer-rows'));
+ assert.equal(await page.locator('.layer-group[data-side=front] .layer').count(),0);
+ assert.equal(await page.locator('.layer-group[data-side=back] .layer').count(),1);
+ assert.equal(await page.locator('.canvas').nth(1).locator('.text-box').count(),1);
+ await page.locator('.canvas').first().click({position:{x:10,y:10}});
+ await page.locator('#add-text').click();await page.locator('#add-text').click();
+ const frontRows=page.locator('.layer-group[data-side=front] .layer');
+ const firstId=await frontRows.nth(0).getAttribute('data-id');const secondId=await frontRows.nth(1).getAttribute('data-id');
+ await frontRows.nth(1).dragTo(frontRows.nth(0),{targetPosition:{x:40,y:2}});
+ assert.equal(await frontRows.nth(0).getAttribute('data-id'),secondId);
+ assert.equal(await frontRows.nth(1).getAttribute('data-id'),firstId);
+ assert.match(await page.locator('#export').innerText(),/拓竹相容/);
+ const selectedId=await page.locator('.layer.active').getAttribute('data-id');
+ await page.locator('.layer-group[data-side=front] .layer:not(.active) .layer-delete').click();
+ assert.equal(await frontRows.count(),1);
+ assert.equal(await page.locator('.layer.active').getAttribute('data-id'),selectedId);
+ await page.locator('.layer-group[data-side=back] .layer-delete').click();
+ assert.equal(await page.locator('.layer-group[data-side=back] .layer').count(),0);
+ assert.equal(await page.locator('.layer.active').getAttribute('data-id'),selectedId);
+ await page.locator('.layer-group[data-side=front] .layer-delete').click();
+ assert.equal(await page.locator('.text-box').count(),0);
+ assert.equal(await page.locator('#text-settings').isVisible(),false);
+ await page.reload();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent==='已就緒');
+ assert.equal(await page.locator('.layer').count(),0);
+ assert.deepEqual(errors,[]);
+ console.log('PASS: old project anchor, auto fitting, multiline, four corner scaling, drag to opposite side, font choices, direct layer deletion and persistence');
+ await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});
