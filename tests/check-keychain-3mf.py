@@ -26,10 +26,13 @@ for filename in ('keychain-test-inlay.3mf', 'keychain-test-double.3mf'):
         assert abs(max(v[2] for v in base)-3.6) < 1e-4
         z_values = [v[2] for v in glyphs]
         if 'inlay' in filename:
-            assert abs(min(z_values)-2.8)<1e-4 and abs(max(z_values)-3.6)<1e-4
+            # Single-sided flush text is exported face down, lettering on the bed.
+            assert abs(min(z_values))<1e-4 and abs(max(z_values)-0.8)<1e-4
         else:
             assert abs(min(z_values))<1e-4 and abs(max(z_values)-4.0)<1e-4
             assert any(abs(v-0.8)<1e-4 for v in z_values)
             assert any(abs(v-3.6)<1e-4 for v in z_values)
         assert b'key="extruder" value="2"' in z.read('Metadata/model_settings.config')
+        for image in ('plate_1.png', 'plate_1_small.png', 'plate_no_light_1.png', 'top_1.png', 'pick_1.png'):
+            assert z.read('Metadata/' + image).startswith(b'\x89PNG'), image
         print(filename, 'closed meshes:', ', '.join(f'{k}={len(v[1])} triangles' for k,v in by_name.items()), 'text Z:', min(z_values), max(z_values))

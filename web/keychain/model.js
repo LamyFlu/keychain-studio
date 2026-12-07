@@ -2,6 +2,7 @@ import {ensureHoles} from './holes.js';
 import initManifold from './vendor/manifold.js';
 import {zipSync,strToU8} from './vendor/fflate.js';
 import bambuProfile from './bambu-profile.js';
+import {renderPreviews} from './preview.js';
 
 let kernel;
 export async function initKernel(){kernel=await initManifold();kernel.setup();return kernel;}
@@ -210,10 +211,15 @@ function make3mf(p,parts,colors){
  const n=parts.length,assembly=n+1,app=`BambuStudio-${bambuVersion}`;
  let objects=`${xmlHead}<model unit="millimeter" xml:lang="en-US" ${coreNs}>\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n  <basematerials id="${n+2}">`;
  colors.forEach((c,i)=>objects+=`<base name="Filament ${i+1}" displaycolor="${c}FF"/>`);objects+='</basematerials>\n';
+ // Single-sided flush (inlay) text prints face down so the lettering becomes the
+ // smooth first layer: rotate 180 degrees about X. Previews still show the front.
+ const faceDown=p.mode!=='double'&&p.textMode==='inlay';
+ let top=0;for(const {m} of parts)for(let j=2;j<m.vertProperties.length;j+=m.numProp)top=Math.max(top,m.vertProperties[j]);
+ const place=(x,y,z)=>faceDown?[x,-y,top-z]:[x,y,z];
  let components='',cfgParts='';
  parts.forEach((part,i)=>{const id=i+1,m=part.m;
   objects+=`  <object id="${id}" p:UUID="${uuid()}" type="model" name="${escape(part.name)}" pid="${n+2}" pindex="${part.color}">\n   <mesh>\n    <vertices>\n`;
-  for(let j=0;j<m.vertProperties.length;j+=m.numProp)objects+=`     <vertex x="${+m.vertProperties[j].toFixed(5)}" y="${+m.vertProperties[j+1].toFixed(5)}" z="${+m.vertProperties[j+2].toFixed(5)}"/>\n`;
+  for(let j=0;j<m.vertProperties.length;j+=m.numProp){const [x,y,z]=place(m.vertProperties[j],m.vertProperties[j+1],m.vertProperties[j+2]);objects+=`     <vertex x="${+x.toFixed(5)}" y="${+y.toFixed(5)}" z="${+z.toFixed(5)}"/>\n`;}
   objects+='    </vertices>\n    <triangles>\n';
   for(let j=0;j<m.triVerts.length;j+=3)objects+=`     <triangle v1="${m.triVerts[j]}" v2="${m.triVerts[j+1]}" v3="${m.triVerts[j+2]}"/>\n`;
   objects+='    </triangles>\n   </mesh>\n  </object>\n';
@@ -224,12 +230,22 @@ function make3mf(p,parts,colors){
  const [bedW,bedH]=(bambuProfile.printable_area?.[2]||'256x256').split('x').map(Number);
  const center=`${bedW/2} ${bedH/2} 0`;
  const today=new Date().toISOString().slice(0,10);
+ const identifyId=1;
+ const previews=renderPreviews(parts,colors,{bed:[bedW,bedH],offset:[bedW/2,bedH/2],identifyId,pickMirrorY:faceDown});
+ let box=[Infinity,Infinity,-Infinity,-Infinity];
+ for(const {m} of parts)for(let j=0;j<m.vertProperties.length;j+=m.numProp){
+  const x=m.vertProperties[j]+bedW/2,y=(faceDown?-1:1)*m.vertProperties[j+1]+bedH/2;
+  box=[Math.min(box[0],x),Math.min(box[1],y),Math.max(box[2],x),Math.max(box[3],y)];}
+ const bedTypes={'Cool Plate':'cool_plate','Engineering Plate':'eng_plate','High Temp Plate':'hot_plate','Textured PEI Plate':'textured_plate','Supertack Plate':'supertack_plate'};
+ const plateJson=JSON.stringify({bbox_all:box,bbox_objects:[{area:previews.area,bbox:box,id:identifyId,layer_height:+bambuProfile.layer_height||0.2,name:'Keychain'}],
+  bed_type:bedTypes[bambuProfile.curr_bed_type]||'textured_plate',filament_colors:[],filament_ids:[],first_extruder:0,is_seq_print:false,
+  nozzle_diameter:+(bambuProfile.nozzle_diameter?.[0])||0.4,version:2});
  const model=`${xmlHead}<model unit="millimeter" xml:lang="en-US" ${coreNs}>\n <metadata name="Application">${app}</metadata>\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <metadata name="BlockStudio:Generator">Keychain Studio</metadata>\n <metadata name="CreationDate">${today}</metadata>\n <metadata name="ModificationDate">${today}</metadata>\n <metadata name="Title">${escape(p.name||'Keychain')}</metadata>\n <resources>\n  <object id="${assembly}" p:UUID="${uuid()}" type="model">\n   <components>\n${components}   </components>\n  </object>\n </resources>\n <build p:UUID="${uuid()}">\n  <item objectid="${assembly}" p:UUID="${uuid()}" transform="1 0 0 0 1 0 0 0 1 ${center}" printable="1"/>\n </build>\n</model>\n`;
  // Arachne varies line width along a stroke, which keeps thin and tapering
  // glyph strokes filled instead of dropping or gapping them like "classic".
- const cfg=`${xmlHead}<config>\n  <object id="${assembly}">\n    <metadata key="name" value="Keychain"/>\n    <metadata key="extruder" value="1"/>\n    <metadata key="wall_generator" value="arachne"/>\n${cfgParts}  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n    <metadata key="plater_name" value="Keychain"/>\n    <metadata key="locked" value="false"/>\n    <model_instance>\n      <metadata key="object_id" value="${assembly}"/>\n      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="1"/>\n    </model_instance>\n  </plate>\n  <assemble>\n   <assemble_item object_id="${assembly}" instance_id="0" transform="1 0 0 0 1 0 0 0 1 ${center}" offset="0 0 0" />\n  </assemble>\n</config>\n`;
+ const cfg=`${xmlHead}<config>\n  <object id="${assembly}">\n    <metadata key="name" value="Keychain"/>\n    <metadata key="extruder" value="1"/>\n    <metadata key="wall_generator" value="arachne"/>\n${cfgParts}  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n    <metadata key="plater_name" value="Keychain"/>\n    <metadata key="locked" value="false"/>\n    <metadata key="thumbnail_file" value="Metadata/plate_1.png"/>\n    <metadata key="thumbnail_no_light_file" value="Metadata/plate_no_light_1.png"/>\n    <metadata key="top_file" value="Metadata/top_1.png"/>\n    <metadata key="pick_file" value="Metadata/pick_1.png"/>\n    <model_instance>\n      <metadata key="object_id" value="${assembly}"/>\n      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="${identifyId}"/>\n    </model_instance>\n  </plate>\n  <assemble>\n   <assemble_item object_id="${assembly}" instance_id="0" transform="1 0 0 0 1 0 0 0 1 ${center}" offset="0 0 0" />\n  </assemble>\n</config>\n`;
  const content=`${xmlHead}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n <Default Extension="png" ContentType="image/png"/>\n <Default Extension="gcode" ContentType="text/x.gcode"/>\n</Types>\n`;
- const rels=`${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>\n`;
+ const rels=`${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n <Relationship Target="/Metadata/plate_1.png" Id="rel-2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/>\n <Relationship Target="/Metadata/plate_1.png" Id="rel-4" Type="http://schemas.bambulab.com/package/2021/cover-thumbnail-middle"/>\n <Relationship Target="/Metadata/plate_1_small.png" Id="rel-5" Type="http://schemas.bambulab.com/package/2021/cover-thumbnail-small"/>\n</Relationships>\n`;
  const modelRels=`${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/Objects/object_1.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>\n`;
  const sliceInfo=`${xmlHead}<config>\n  <header>\n    <header_item key="X-BBL-Client-Type" value="slicer"/>\n    <header_item key="X-BBL-Client-Version" value="${bambuVersion}"/>\n  </header>\n</config>\n`;
  const settings=JSON.stringify(projectSettings(colors),null,4);
@@ -238,5 +254,9 @@ function make3mf(p,parts,colors){
   '3D/3dmodel.model':strToU8(model),'3D/_rels/3dmodel.model.rels':strToU8(modelRels),
   '3D/Objects/object_1.model':strToU8(objects),
   'Metadata/model_settings.config':strToU8(cfg),'Metadata/project_settings.config':strToU8(settings),
-  'Metadata/slice_info.config':strToU8(sliceInfo)},{level:6});
+  'Metadata/slice_info.config':strToU8(sliceInfo),'Metadata/plate_1.json':strToU8(plateJson),
+  // PNGs are already compressed; store them as-is.
+  'Metadata/plate_1.png':[previews.plate,{level:0}],'Metadata/plate_1_small.png':[previews.small,{level:0}],
+  'Metadata/plate_no_light_1.png':[previews.noLight,{level:0}],'Metadata/top_1.png':[previews.top,{level:0}],
+  'Metadata/pick_1.png':[previews.pick,{level:0}]},{level:6});
 }

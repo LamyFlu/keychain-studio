@@ -43,7 +43,7 @@ New-Item -ItemType Directory -Path $engine,$runtime -Force | Out-Null
 Invoke-WebRequest -Uri "https://raw.githubusercontent.com/nodejs/node/$nodeVersion/LICENSE" -OutFile (Join-Path $runtime 'NODE-LICENSE.txt')
 Copy-Item -LiteralPath $NodePath -Destination (Join-Path $runtime 'node.exe') -Force
 $source = Join-Path $root 'web\keychain'
-foreach ($asset in @('native-worker.mjs','project.js','holes.js','model.js','bambu-profile.js','fonts','vendor')) {
+foreach ($asset in @('native-worker.mjs','project.js','holes.js','model.js','bambu-profile.js','preview.js','fonts','vendor')) {
     Copy-Item -LiteralPath (Join-Path $source $asset) -Destination $engine -Recurse -Force
 }
 $exe = Join-Path $out 'KeychainStudio.exe'
