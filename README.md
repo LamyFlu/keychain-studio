@@ -10,6 +10,7 @@ Windows 原生桌面程式，用來設計單面或雙面的文字鑰匙圈，並
 
 1. 到 Releases 下載 `KeychainStudio-v<版本>-win-x64.zip`，可用同名 `.sha256` 檔核對雜湊。
 2. 解壓後執行資料夾內的 `KeychainStudio.exe`。Node.js 執行環境已隨附在 `runtime/`，不需另外安裝。
+3. 第一次開啟會載入「你好」範例；編輯內容自動暫存在資料夾內的 `data/autosave.json`，刪除它即可回到預設專案。
 
 操作說明見 [docs/KEYCHAIN-DESKTOP.md](docs/KEYCHAIN-DESKTOP.md)。
 

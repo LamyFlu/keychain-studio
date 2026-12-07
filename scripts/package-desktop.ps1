@@ -49,12 +49,18 @@ foreach ($asset in @('native-worker.mjs','project.js','holes.js','model.js','bam
 $exe = Join-Path $out 'KeychainStudio.exe'
 Copy-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'release\keychain-desktop.exe') -Destination $exe -Force
 & (Join-Path $PSScriptRoot 'Embed-Icon.ps1') -Executable $exe -Icon (Join-Path $root 'assets\app.ico')
+# data\ holds the autosave (created on first edit) and the project opened on first launch.
+$data = Join-Path $out 'data'
+New-Item -ItemType Directory -Path $data -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $root 'examples\keychain-hello.json') -Destination (Join-Path $data 'default-project.json') -Force
 Copy-Item -LiteralPath (Join-Path $root 'docs\KEYCHAIN-DESKTOP.md') -Destination (Join-Path $out '使用說明.md') -Force
 Copy-Item -LiteralPath (Join-Path $root 'CHANGELOG.md') -Destination (Join-Path $out 'CHANGELOG.md') -Force
 
 $zip = Join-Path $dist "$name-win-x64.zip"
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-Compress-Archive -LiteralPath $out -DestinationPath $zip -CompressionLevel Optimal
+# Store entry names as UTF-8 so 使用說明.md survives on any locale.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($out, $zip, [IO.Compression.CompressionLevel]::Optimal, $true, [Text.Encoding]::UTF8)
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText("$zip.sha256", "$hash  $name-win-x64.zip`n")
 Write-Host "完成：$zip"

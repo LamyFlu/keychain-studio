@@ -470,7 +470,11 @@ struct App {
 }
 
 impl App {
-    fn new(mut worker: Worker, autosave: PathBuf) -> Result<Self, String> {
+    fn new(
+        mut worker: Worker,
+        autosave: PathBuf,
+        default_project: PathBuf,
+    ) -> Result<Self, String> {
         let mut status = Status {
             text: "已就緒".into(),
             error: false,
@@ -493,7 +497,16 @@ impl App {
                 }
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                worker.call(json!({"op":"fresh"}))?
+                let default = fs::read(&default_project)
+                    .map_err(|e| e.to_string())
+                    .and_then(|data| {
+                        serde_json::from_slice::<Value>(&data).map_err(|e| e.to_string())
+                    })
+                    .and_then(|project| worker.call(json!({"op":"preview","project":project})));
+                match default {
+                    Ok(preview) => preview,
+                    Err(_) => worker.call(json!({"op":"fresh"}))?,
+                }
             }
             Err(error) => return Err(error.to_string()),
         };
@@ -1826,6 +1839,35 @@ impl eframe::App for App {
     }
 }
 
+/// Where the autosave lives and which project opens the first time.
+/// The packaged app keeps both in `data/` beside the EXE so the folder is
+/// self-contained; if that folder is read-only the autosave falls back to
+/// LocalAppData. Source builds use LocalAppData and the bundled example.
+fn data_paths(folder: &std::path::Path, assets: &std::path::Path) -> (PathBuf, PathBuf) {
+    let fallback = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("KeychainStudio")
+        .join("autosave.json");
+    let data = folder.join("data");
+    if !folder.join("engine").join("native-worker.mjs").is_file() {
+        let example = assets.join("../../examples/keychain-hello.json");
+        return (fallback, example);
+    }
+    let default_project = data.join("default-project.json");
+    let probe = data.join(format!(".write-test-{}", std::process::id()));
+    let writable = fs::create_dir_all(&data)
+        .and_then(|_| fs::write(&probe, b""))
+        .and_then(|_| fs::remove_file(&probe))
+        .is_ok();
+    let autosave = if writable {
+        data.join("autosave.json")
+    } else {
+        fallback
+    };
+    (autosave, default_project)
+}
+
 pub fn run() -> Result<(), String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let folder = executable.parent().ok_or("找不到程式資料夾")?;
@@ -1867,12 +1909,8 @@ pub fn run() -> Result<(), String> {
             width,
             height,
         });
-    let autosave = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("KeychainStudio")
-        .join("native-project.json");
-    let app = App::new(worker, autosave)?;
+    let (autosave, default_project) = data_paths(folder, &assets);
+    let app = App::new(worker, autosave, default_project)?;
     eframe::run_native(
         "鑰匙圈工作室",
         eframe::NativeOptions {
